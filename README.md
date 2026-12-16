@@ -1,6 +1,6 @@
 # Energy and Emissions Analysis: Colorado Outlook to 2030
 
-An R Markdown analysis of Colorado's statewide greenhouse gas inventory (CDPHE, 2005–2023). It covers sector and energy-category trends, statistical testing, and ARIMA forecasts to 2030 compared with the state's emission reduction targets.
+An R Markdown analysis of Colorado's statewide greenhouse gas inventory emissions (CDPHE, 2005–2023). It covers sector and energy-category trends, statistical testing, and ARIMA forecasts to 2030 compared with the state's emission reduction targets.
 
 **Author:** Joachim Vogl
 
