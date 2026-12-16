@@ -1,0 +1,727 @@
+---
+title: 'Energy and Emissions Analysis: Colorado Outlook to 2030'
+author: "Joachim Vogl"
+date: "`r format(Sys.Date(), '%B %d, %Y')`"
+output:
+  pdf_document:
+    latex_engine: xelatex
+    toc: false
+    highlight: tango
+  html_document:
+    toc: false
+    df_print: paged
+mainfont: Cambria
+monofont: Consolas
+fontsize: 11pt
+geometry: margin=1in
+header-includes:
+- \usepackage{fvextra}
+- \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,commandchars=\\\{\}}
+- \usepackage{float}
+- \floatplacement{figure}{H}
+- \usepackage{booktabs}
+- \usepackage{framed}
+- \usepackage{xcolor}
+- \definecolor{answercolor}{RGB}{238,245,251}
+- \definecolor{accentblue}{RGB}{52,112,168}
+- \definecolor{headingblue}{RGB}{31,73,125}
+- "\\newenvironment{answer}{\\def\\FrameCommand{{\\color{accentblue}\\vrule width
+  3pt}\\fboxsep=9pt\\colorbox{answercolor}}\\MakeFramed{\\advance\\hsize-\\width\\FrameRestore}}{\\endMakeFramed}"
+- \usepackage{sectsty}
+- \allsectionsfont{\color{headingblue}}
+- \AtBeginDocument{\hypersetup{colorlinks=true, linkcolor=headingblue, urlcolor=accentblue}}
+---
+
+```{r setup, include=FALSE}
+# code is hidden in the report body and printed once in Appendix B
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+                      fig.align = "center", fig.width = 7, fig.height = 4.5,
+                      out.width = "90%")
+options(width = 80)
+
+library(tidyverse)   # includes readr, dplyr, ggplot2, tidyr
+library(rstatix)
+library(forecast)    # time series forecasting
+library(knitr)
+
+# one table style for the whole report
+tab <- function(x, ...) kable(x, booktabs = TRUE, linesep = "", digits = 1, ...)
+```
+
+```{r load-data}
+Updated_GHG_Data_25 <- read_csv("CDPHE_Data/Updated_GHG_Data_25 (version 1).csv")
+```
+
+```{r clean}
+ghg <- Updated_GHG_Data_25 %>%
+  rename(tg_100 = `Tg CO2eq (AR5 GWP100)`,
+         tg_20  = `Tg CO2eq (AR5 GWP20)`,
+         sub1 = `Subsector 1`, sub2 = `Subsector 2`, sub3 = `Subsector 3`,
+         ghg_group = `GHG Group`) %>%
+  mutate(energy = Sector == "Energy",
+         category = case_when(
+           sub1 == "Electric Power" ~ "Electric Power",
+           sub1 == "Natural Gas and Petroleum Systems" ~ "Oil and Gas",
+           sub1 == "RCI" & sub2 %in% c("Residential", "Commercial") ~ "Homes and Businesses",
+           sub1 == "RCI" & sub2 == "Industrial" ~ "Industrial Fuel Use",
+           sub1 == "Coal Mining" ~ "Coal Mining",
+           sub1 == "Transportation" ~ "Transportation",
+           energy ~ "Other Energy",
+           TRUE ~ NA_character_))
+
+# statewide totals by year
+statewide <- ghg %>%
+  group_by(Year) %>%
+  summarise(net_total   = sum(tg_100, na.rm = TRUE),
+            gross_total = sum(tg_100[Sector != "LULUCF"], na.rm = TRUE),
+            energy      = sum(tg_100[energy], na.rm = TRUE),
+            .groups = "drop") %>%
+  mutate(energy_share = 100 * energy / gross_total)
+
+# emissions by sector and by energy category
+by_sector <- ghg %>% group_by(Year, Sector) %>%
+  summarise(tg = sum(tg_100, na.rm = TRUE), .groups = "drop")
+
+by_category <- ghg %>% filter(energy) %>%
+  group_by(Year, category) %>%
+  summarise(tg = sum(tg_100, na.rm = TRUE), .groups = "drop")
+```
+
+::: {.answer data-latex=""}
+**At a glance:** Colorado reduced its greenhouse gas emissions by 16% since 2005, mostly by moving power plants off coal, shrinking coal mining and cutting oil and gas methane. But cars, trucks and home heating have not come down, and at today's pace the state will reach about 110 million metric tons in 2030, far above its 70-million-ton goal. Hitting that goal means cutting about four times faster than the long-term trend, starting now. Cutting excess production of methane and nitrous oxide, which together make up about a quarter of state emissions, are among the primary ways to start.
+:::
+
+\tableofcontents
+
+\newpage
+
+## Executive Summary
+
+::: {.answer data-latex=""}
+**Headline: Colorado is reducing its greenhouse gas emissions, but at about one-quarter of the pace its law requires. It is slowly catching up to meet its 2025 and 2030 goals, and the sources that have already fallen show where further reductions are possible.**
+
+Colorado's gross emissions fell from 140.3 million metric tons in 2005 to 118.4 million metric tons in 2023, a 15.6% drop. The energy sector (power plants, vehicles, fuel burned in buildings and factories, and oil, gas and coal production) makes up over 80% of the total and fell 20% (120.9 - 96.7 Teragrams. Energy fell by more than the statewide total, because emissions outside energy rose slightly. Three sources drove nearly all of the progress: power plants (down 33% as coal plants closed), coal mining (down 79%), and methane leaking from oil and gas sites (29% lower on average after Colorado's 2014 methane rules than before). Cars and trucks stayed flat, and natural gas burned to heat homes and businesses rose slightly.
+
+Two forecasting methods both project about 110 million metric tons in 2030. State law sets a 2030 target of about 70 million metric tons (50% below 2005). To reach it, Colorado would need to cut about 6.9 million metric tons a year from 2023 on, roughly four times its long-term trend of 1.6 million metric tons a year.
+
+The path forward is clearer than the gap suggests. The cuts that worked
+for power plants and oil and gas show that rule-driven change can move
+quickly. Methane and nitrous oxide are clear next steps: together they
+made up about 26% of Colorado's 2023 emissions, and methane traps about
+three times more heat over the next 20 years than the standard 100-year
+count shows. With further cuts in power-plant and oil and gas emissions,
+and changes in farming and landfill practices, Colorado could lower its
+methane and nitrous oxide emissions and move meaningfully closer to its overall
+emissions targets.
+:::
+
+\newpage
+
+## Introduction
+
+This report describes how Colorado's greenhouse gas emissions changed from 2005 to 2023, with a focus on the energy sector, and projects them to 2030. The data are the state's official emissions inventory (Colorado Department of Public Health and Environment, CDPHE, 2025).
+
+**Units used in this report.** Emissions are reported in **Tg CO2e**. One Tg (teragram) is 1 million metric tons. "CO2e" (carbon dioxide equivalent) puts every gas on the same scale. Each gas is converted to the amount of carbon dioxide that would cause the same warming over 100 years. Plot axes write this as "million metric tons CO2e". **Gross** emissions leave out land use and forestry (the LULUCF sector). **Net** emissions include it. In Colorado's inventory that sector adds about 7–10 Tg a year, so net emissions are a little higher than gross.
+
+**Statistics used in this report.** These are explained in plain terms where each one first appears.
+
+* **Linear trend (regression):** the best straight line through the yearly values. Its slope is the average change per year.
+* **R²:** how well that straight line fits, from 0 (not at all) to 1 (perfectly).
+* **Standard deviation:** the typical distance of one year from the average.
+* **p-value:** the chance of seeing a pattern this strong if there were really no change. Below 0.05 is usually called "statistically significant."
+* **t-test:** compares two averages, here before and after a 2014 rule.
+* **Correlation (r):** how closely two things rise and fall together, from −1 to 1.
+* **ARIMA forecast:** a standard method that projects a yearly series forward based on its past pattern.
+
+
+
+
+
+
+
+\newpage
+
+
+## Part 1: Colorado's Emissions by Sector
+
+(a) Emissions by sector, 2005–2023:
+
+```{r sector-plot}
+ggplot(by_sector, aes(Year, tg, color = Sector, linewidth = Sector == "Energy")) +
+  geom_line() +
+  scale_linewidth_manual(values = c(`TRUE` = 1.6, `FALSE` = 0.7), guide = "none") +
+  geom_hline(yintercept = 0, color = "grey50") +
+  labs(title = "Colorado GHG emissions by sector, 2005–2023",
+       subtitle = "Energy sector drawn with the thick line",
+       x = "Year", y = "Million metric tons CO2e") +
+  scale_color_brewer(palette = "Dark2") +
+  theme_bw()
+```
+
+::: {.answer data-latex=""}
+Energy, at roughly 100–130 Tg per year, is by far the largest sector, at over 80% of gross emissions. Agriculture is next at about 14–16 Tg, followed by land use and forestry (LULUCF, about 7–10 Tg). Industrial processes (IPPU) and waste are each under 4 Tg. Only energy changed much over time.
+:::
+
+(b) Change in the statewide totals, 2005 to 2023:
+
+```{r totals-table}
+statewide %>%
+  filter(Year %in% c(2005, 2023)) %>%
+  select(Year, `Gross total` = gross_total, `Net total` = net_total, `Energy sector` = energy) %>%
+  pivot_longer(-Year, names_to = "Series") %>%
+  pivot_wider(names_from = Year, values_from = value) %>%
+  mutate(`Change (%)` = 100 * (`2023` - `2005`) / `2005`) %>%
+  tab(col.names = c("Series", "2005 (Tg)", "2023 (Tg)", "Change (%)"))
+```
+
+::: {.answer data-latex=""}
+Gross emissions fell 15.6% (140.3 to 118.4 Tg) and energy-sector emissions fell 20% (120.9 to 96.7 Tg). Energy fell faster than the total because emissions outside the energy sector rose slightly (19.4 to 21.7 Tg).
+:::
+
+(c) Energy's share of each greenhouse gas:
+
+```{r energy-share}
+share_by_gas <- ghg %>%
+  filter(Sector != "LULUCF") %>%
+  group_by(Year, ghg_group) %>%
+  summarise(share = 100 * sum(tg_100[energy], na.rm = TRUE) / sum(tg_100, na.rm = TRUE),
+            .groups = "drop") %>%
+  bind_rows(statewide %>% transmute(Year, ghg_group = "All gases", share = energy_share)) %>%
+  mutate(ghg_group = recode(ghg_group, CO2 = "Carbon dioxide", CH4 = "Methane",
+                            N2O = "Nitrous oxide", `F-gases` = "Fluorinated gases"))
+
+ggplot(share_by_gas, aes(Year, share, color = ghg_group)) +
+  geom_line(linewidth = 1) + geom_point() +
+  scale_color_brewer(palette = "Dark2") +
+  labs(title = "Share of each gas that comes from the energy sector",
+       subtitle = "Gross emissions (land use and forestry excluded)",
+       x = "Year", y = "Energy sector's share (%)", color = "Gas") +
+  theme_bw()
+
+share_by_gas %>% filter(Year %in% c(2005, 2023)) %>%
+  pivot_wider(names_from = Year, values_from = share) %>%
+  arrange(desc(`2005`)) %>%
+  tab(col.names = c("Gas", "2005 (%)", "2023 (%)"))
+```
+
+::: {.answer data-latex=""}
+This chart shows how much of each gas comes from energy, not how big each gas is. Almost all carbon dioxide (98–99%) comes from burning fuel. Energy's share of methane fell from 75% in 2005 to 56% in 2023, mostly because oil and gas methane dropped (Part 3) while methane from farms and landfills rose. Only 5–8% of nitrous oxide comes from energy; about 88–90% comes from agriculture, mostly from fertilizer and manure on farm soils. Fluorinated gases come entirely from industrial products, mostly the refrigerants that replaced ozone-depleting chemicals, and none from energy. Across all gases, energy's share of gross emissions fell from 86% to 82%.
+:::
+
+\newpage
+
+## Part 2: Energy-Sector Trends by Category
+
+(a) Each energy category with its straight-line trend:
+
+```{r category-trends, fig.width = 9, fig.height = 7.5, out.width = "100%"}
+ggplot(by_category, aes(Year, tg, color = category)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = TRUE, linewidth = 0.8, alpha = 0.15) +
+  geom_smooth(method = "loess", se = FALSE, color = "grey40", linetype = "dashed", linewidth = 0.6) +
+  facet_wrap(~ category, scales = "free_y", ncol = 3) +
+  labs(title = "Energy-sector emissions by category, 2005–2023",
+       subtitle = "Solid: straight-line trend with 95% band. Dashed: smoothed curve. Each panel has its own y-axis.",
+       x = "Year", y = "Million metric tons CO2e") +
+  theme_bw() +
+  theme(legend.position = "none")
+```
+
+\newpage
+
+(b) Trend for each category:
+
+```{r category-regressions}
+regressions <- by_category %>%
+  group_by(category) %>%
+  group_modify(~ {
+    m <- summary(lm(tg ~ Year, data = .x))
+    tibble(mean_tg   = mean(.x$tg),
+           tg_2005   = .x$tg[.x$Year == 2005],
+           tg_2023   = .x$tg[.x$Year == 2023],
+           slope_tg_per_yr = m$coefficients["Year", "Estimate"],
+           r_squared = m$r.squared,
+           p_value   = m$coefficients["Year", "Pr(>|t|)"])
+  }) %>%
+  ungroup() %>%
+  mutate(pct_change = 100 * (tg_2023 - tg_2005) / tg_2005) %>%
+  arrange(desc(mean_tg))
+
+regressions %>%
+  transmute(Category = category, `Avg. (Tg)` = mean_tg, `2005` = tg_2005, `2023` = tg_2023,
+            `Change (%)` = pct_change,
+            `Slope (Tg/yr)` = sprintf("%.2f", slope_tg_per_yr), `R²` = sprintf("%.2f", r_squared),
+            p = ifelse(p_value < 0.001, "< 0.001", sprintf("%.3f", p_value))) %>%
+  tab()
+```
+
+::: {.answer data-latex=""}
+Each panel shows one category. The solid line is the best straight line through the years. The dashed line is a smoothed curve that can bend, so it shows where the real pattern is not a straight line.
+
+* **Electric Power: steady, strong decline.** It fell from 42.2 Tg in 2005 (peak 44.5 Tg in 2007) to 28.3 Tg in 2023, about 0.83 Tg less each year. A straight line fits very well (R² = 0.92). It was the largest energy category for most of the period, but by 2023 transportation (29.3 Tg) had passed it (28.3 Tg). It had the largest drop of any category, which fits with coal power plants closing and more renewable power.
+* **Transportation: flat overall, with a dip and a rebound.** It stayed between about 27 and 30 Tg in most years, with no overall trend (p = 0.76). The one big dip is 2020 (25.1 Tg, COVID-19), followed by the highest year in the data, 30.6 Tg in 2022. It is now slightly larger than electric power.
+* **Oil and Gas: rose, then fell.** It rose from 15.7 Tg (2005) to a peak of 21.6 Tg in 2010, then fell to 11.9 Tg in 2023. Part 3 looks at why.
+* **Industrial Fuel Use: no clear trend.** It stayed between about 12 and 14.4 Tg. It rose to a high around 2010–2015 and has dipped since, but the change is too small to call a trend (p = 0.15).
+* **Homes and Businesses: the only category with a significant increase.** It rose from 11.8 to 13.1 Tg (p = 0.018), mostly after 2017. Year-to-year swings, most likely from colder or warmer winters, are larger than the trend (R² = 0.29).
+* **Coal Mining: large drop, then flat.** It fell 79%, from 8.7 Tg (2005) to 1.8 Tg (2023), with a sharp fall in 2011–2013, and has been flat at about 1.7–2.0 Tg since 2018.
+* **Other Energy: negligible.** Non-energy uses of fossil fuels (such as asphalt and lubricants) plus CO2 transport and storage. About 0.35–0.6 Tg every year, under 1% of energy emissions, with no trend (p = 0.94).
+
+**Overall:** nearly all of the drop in energy-sector emissions comes from electric power, coal mining, and oil and gas. Transportation, industrial fuel use, and homes and businesses did not fall significantly.
+:::
+
+\newpage
+
+(c) Which categories vary the most from year to year:
+
+```{r variation}
+# coefficient of variation (CV) = standard deviation as a % of the mean, so
+# categories of different sizes can be compared
+spread_stats <- function(d) {
+  fit <- summary(lm(tg ~ Year, data = d))
+  tibble(mean = mean(d$tg), sd = sd(d$tg),
+         variance_tg2 = var(d$tg),                    # s^2, in Tg^2
+         cv_percent = 100 * sd(d$tg) / mean(d$tg),
+         r_squared = fit$r.squared,                   # share of s^2 explained by the trend
+         detrended_cv_percent = 100 * fit$sigma / mean(d$tg))
+}
+
+variation_by_category <- by_category %>%
+  group_by(category) %>%
+  group_modify(~ spread_stats(.x)) %>%
+  ungroup() %>%
+  arrange(desc(cv_percent))
+
+variation_by_category %>%
+  select(category, mean, sd, cv_percent, detrended_cv_percent) %>%
+  tab(col.names = c("Category", "Mean (Tg)", "Std. dev. (Tg)",
+                    "Variation (CV, %)", "Variation around trend (%)"))
+```
+
+::: {.answer data-latex=""}
+The **coefficient of variation (CV)** is the standard deviation as a percent of the average. A CV of 10% means a typical year is about 10% above or below that category's average. The last column measures the same thing after the straight-line trend is taken out, so it shows only the irregular ups and downs.
+
+**Coal Mining varies the most** (CV ≈ 65%). Most of that is its steady decline, but it is also the most erratic once the trend is removed (≈ 26%). **Transportation varies the least** (CV ≈ 4.6%). It barely changes from year to year. **Electric Power** has a moderate CV (≈ 13%), but once its decline is taken out it is the *steadiest* category (≈ 3.8%). It falls by about the same amount every year. Gross statewide emissions vary less than most single categories (CV ≈ 7.3%), because ups and downs in different categories partly cancel out.
+:::
+
+Highest and lowest variation among energy categories, by three measures:
+
+```{r variation-extremes}
+bind_rows(
+  variation_by_category %>% slice_max(cv_percent, n = 1) %>% mutate(metric = "Highest CV"),
+  variation_by_category %>% slice_min(cv_percent, n = 1) %>% mutate(metric = "Lowest CV"),
+  variation_by_category %>% slice_max(variance_tg2, n = 1) %>% mutate(metric = "Highest raw variance"),
+  variation_by_category %>% slice_max(detrended_cv_percent, n = 1) %>% mutate(metric = "Highest CV around trend"),
+  variation_by_category %>% slice_min(detrended_cv_percent, n = 1) %>% mutate(metric = "Lowest CV around trend")) %>%
+  transmute(Measure = metric, Category = category, `Variance (Tg²)` = variance_tg2,
+            `Std. dev. (Tg)` = sd, `CV (%)` = cv_percent, `R²` = sprintf("%.2f", r_squared),
+            `CV around trend (%)` = detrended_cv_percent) %>%
+  tab()
+```
+
+::: {.answer data-latex=""}
+The answer depends on the question. **Raw variance** (s², in Tg², the average squared distance from the mean) answers "which category moves the most tons?" That is **Electric Power** (s² ≈ 23.5 Tg²), because it is the largest category and fell the most. The **CV** answers "which category is least predictable relative to its size?" That is **Coal Mining** at the most and **Transportation** at the least. **R²** and the **CV around the trend** separate steady change from erratic change. Coal Mining is the most erratic even after its decline is removed (≈ 26%). Electric Power is the steadiest (≈ 3.8%), because nearly all of its variation is its steady decline (R² = 0.92).
+:::
+
+(d) Sum-of-squares check for gross emissions:
+
+```{r ss-check}
+gross_fit <- lm(gross_total ~ Year, data = statewide)
+ss <- tibble(SST = sum((statewide$gross_total - mean(statewide$gross_total))^2),
+             SSE = sum(residuals(gross_fit)^2),
+             SSR = SST - SSE,
+             R2  = SSR / SST,
+             s2_total_variance   = SST / (nrow(statewide) - 1),   # = var(gross_total)
+             sigma2_hat_residual = SSE / (nrow(statewide) - 2))   # = summary(gross_fit)$sigma^2
+ss %>%
+  transmute(`SST (Tg²)` = SST, `SSR (Tg²)` = SSR, `SSE (Tg²)` = SSE, `R²` = sprintf("%.2f", R2),
+            `s² (Tg²)` = s2_total_variance, `σ̂² (Tg²)` = sigma2_hat_residual,
+            `σ̂ (Tg)` = sqrt(sigma2_hat_residual)) %>%
+  tab()
+```
+
+::: {.answer data-latex=""}
+A straight-line regression of gross emissions on year splits their total variation into two parts. **SST** (total sum of squares) is how far each year sits from the 19-year average, squared and added up. **SSR** (regression sum of squares) is the part the trend line explains, and **SSE** (error sum of squares) is what is left over, the year-to-year scatter around the line. The check SST = SSR + SSE holds: 1,474.7 + 286.8 = 1,761.5 Tg². **R² = SSR ÷ SST = 0.84**, so about 84% of the variation in gross emissions is the downward trend, about 1.6 Tg lower each year. Dividing SST by 18 gives the ordinary variance (s² ≈ 97.9 Tg², s ≈ 9.9 Tg). Dividing SSE by 17 gives the error variance around the line (σ̂² ≈ 16.9 Tg²). Its square root, σ̂ ≈ 4.1 Tg (the "residual standard error" in R), means a typical year lands only about 4.1 Tg, or 3%, off the trend line.
+:::
+
+(e) Does a straight line fit total energy emissions?
+
+```{r energy-lm-residuals, fig.width = 9, fig.height = 4}
+energy_lm <- lm(energy ~ Year, data = statewide)
+par(mfrow = c(1, 2))
+plot(energy_lm, which = 1:2)   # 1 = Residuals vs. Fitted, 2 = Normal Q-Q
+par(mfrow = c(1, 1))
+```
+
+::: {.answer data-latex=""}
+Total energy emissions fell about 1.75 Tg per year (R² = 0.87). These two plots check whether a straight line is a fair summary. **Left (residuals vs. fitted):** each dot is how far one year landed above or below the line. The earliest years sit on the right, because the line predicts the highest values for them. The red line bends down at the right edge because 2005 and 2006 fell well below the line, while 2010 sat well above it. Emissions rose and then fell in those years, and 2005 and 2010 are the two largest misses (about 8 Tg each). From 2011 on, every year is within about 5.5 Tg of the line. A straight line describes recent years well and the early years less well. **Right (normal Q-Q):** the dots follow the diagonal line, and the Shapiro-Wilk test agrees (p ≈ 0.66; it tests whether the misses are bell-shaped, and above 0.05 means they are consistent with that). Bell-shaped misses are what the regression p-values in this report assume. Each year's emissions depend partly on the year before, so the p-values are approximate. The direction of the trends is not in doubt.
+:::
+
+\newpage
+
+## Part 3: Oil and Gas Methane Before and After the 2014 Regulation 7 Rules
+
+```{r oilgas-data}
+og_methane <- ghg %>%
+  filter(category == "Oil and Gas", ghg_group == "CH4") %>%
+  group_by(Year) %>%
+  summarise(tg = sum(tg_100), .groups = "drop") %>%
+  mutate(period = factor(if_else(Year < 2014, "Before 2014", "2014 and after"),
+                         levels = c("Before 2014", "2014 and after")))
+
+og_ttest <- og_methane %>% t_test(tg ~ period, var.equal = FALSE, detailed = TRUE)
+
+period_means <- og_methane %>% group_by(period) %>%
+  summarise(mean = mean(tg), sd = sd(tg), start = min(Year), end = max(Year), n = n())
+```
+
+::: {.answer data-latex=""}
+**Background:** methane is the main ingredient of natural gas, and when it leaks into the air it traps far more heat than carbon dioxide. Oil and gas sites in Colorado leak a lot of it from loose valves, storage tanks, and equipment designed to release small amounts of gas as it functions. In 2014, Colorado's Air Quality Control Commission added a law called Regulation 7, which installed methane rules in its air-pollution rulebook. This made Colorado the first U.S. state to directly limit methane from oil and gas. The rules do not cap total emissions. Instead, they tell companies to inspect sites for leaks regularly, fix leaks by set deadlines, capture about 95% of the vapors from large storage tanks, and switch to equipment that vents less gas. n effect, Regulation 7 sets standards for how equipment is run and checked rather than a hard limit, so total emissions can still rise if the industry grows. Colorado has tightened these rules several times since 2014. Separately,
+state law (2019) sets goals for cutting all of the state’s emissions, which are shown in the targets chart later.
+:::
+
+What the charts show:
+
+(a) Methane before and after 2014:
+
+```{r oilgas-plot}
+ggplot(og_methane, aes(Year, tg)) +
+  geom_line() + geom_point() +
+  geom_vline(xintercept = 2014, linetype = "dashed", color = "red") +
+  geom_segment(data = period_means,
+               aes(x = start, xend = end, y = mean, yend = mean),
+               color = "blue", linewidth = 1) +
+  annotate("text", x = 2014.2, y = max(og_methane$tg), hjust = 0,
+           label = "Regulation 7 methane rules (2014)", color = "red") +
+  labs(title = "Oil and gas methane emissions, with before/after-2014 averages",
+       subtitle = "Blue lines = average for 2005–2013 and for 2014–2023",
+       x = "Year", y = "Million metric tons CO2e") +
+  theme_bw()
+```
+
+```{r oilgas-table}
+period_means %>%
+  transmute(Period = as.character(period), Years = paste0(start, "–", end),
+            `Avg. methane (Tg)` = mean, `Std. dev. (Tg)` = sd) %>%
+  tab()
+```
+
+::: {.answer data-latex=""}
+Oil and gas methane rose from about 14.0 Tg in 2005 to a peak of about 19.5 Tg in 2010, then fell to about 10.0 Tg in 2023, the lowest year on record. It averaged 17.5 Tg per year before 2014 and 12.4 Tg per year from 2014 on. That is about 5.1 Tg (29%) less each year, about the same as the yearly carbon dioxide from 1.1 million typical passenger cars (5.1 million metric tons ÷ 4.6 metric tons per car per year; U.S. EPA, 2026). A t-test checks whether a difference this large could just be random year-to-year noise. It almost certainly is not (p < 0.001).
+:::
+
+(b) Where the drop came from:
+
+```{r oilgas-sources}
+og_sources <- ghg %>%
+  filter(category == "Oil and Gas", ghg_group == "CH4") %>%
+  mutate(source = case_when(
+    sub3 == "Exploration" ~ "Drilling new wells",
+    sub2 == "Natural Gas Systems" & sub3 == "Production and Gathering" ~ "Gas wells and gathering pipes",
+    sub2 == "Petroleum Systems" & sub3 == "Production and upgrading" ~ "Oil wells",
+    TRUE ~ "Processing, pipelines and local gas lines")) %>%
+  group_by(Year, source) %>%
+  summarise(tg = sum(tg_100, na.rm = TRUE), .groups = "drop")
+
+ggplot(og_sources, aes(Year, tg, color = source)) +
+  geom_line(linewidth = 1) + geom_point() +
+  geom_vline(xintercept = 2014, linetype = "dashed", color = "red") +
+  annotate("text", x = 2014, y = Inf, vjust = -0.5,
+           label = "2014: Regulation 7", color = "red") +
+  coord_cartesian(clip = "off") +
+  scale_x_continuous(breaks = c(2005, 2010, 2014, 2020)) +
+  labs(title = "Oil and gas methane by source",
+       x = "Year", y = "Million metric tons CO2e", color = "Source") +
+  theme_bw() +
+  theme(plot.title = element_text(margin = margin(b = 18)),
+        legend.position = "bottom") +
+  guides(color = guide_legend(nrow = 2))
+```
+
+::: {.answer data-latex=""}
+The drop lines up in time with Regulation 7, but this comparison alone cannot prove the rule caused it. The data point to two other factors that could have caused the change. First, methane from **drilling new wells** fell from 3.4 Tg in 2010 to almost zero by 2016, and most of that happened *before* 2014, so it reflects less drilling rather than the rule. Second, methane from **gas wells and gathering pipes** fell from 12.8 Tg in 2011 to 6.9 Tg in 2023, the biggest share of the decline. Its sharpest one-year drop (10.4 to 8.4 Tg, 2015 to 2016) came during the 2015–2016 drop in oil prices. A switch to burning more natural gas does not explain it either: natural gas burned in homes, businesses and factories stayed at about 19–22 Tg every year. The fairest reading is that Regulation 7 is a likely contributor, alongside changes in the oil and gas market.
+:::
+
+\newpage
+
+## Part 4: Methane Counted Over 20 Years vs. 100 Years
+
+```{r gwp-compare}
+ghg %>%
+  filter(ghg_group == "CH4", energy) %>%
+  group_by(Year) %>%
+  summarise(`100-year` = sum(tg_100), `20-year` = sum(tg_20), .groups = "drop") %>%
+  pivot_longer(-Year, names_to = "horizon", values_to = "tg") %>%
+  ggplot(aes(Year, tg, color = horizon)) +
+  geom_line(linewidth = 1) +
+  labs(title = "Energy-sector methane counted over 20 years vs. 100 years",
+       x = "Year", y = "Million metric tons CO2e", color = "Time horizon") +
+  theme_bw()
+```
+
+::: {.answer data-latex=""}
+To add different gases together, each one is converted to "how much carbon dioxide would cause the same warming." That conversion factor is the Global Warming Potential (GWP). Methane traps a lot of heat but breaks down in about 12 years, while carbon dioxide lasts for centuries. So over 20 years, one ton of methane warms as much as 84 tons of CO2, but averaged over 100 years it equals only 28 tons (Myhre et al., 2013). Both lines are the same methane counted two ways, so the 20-year line is always 3 times higher.
+
+Counted over 100 years (the standard, used in the rest of this report), methane made up around 13% of Colorado's energy-sector emissions in 2023. Counted over 20 years, it was 30%. The standard 100‑year number that most reports use makes methane look like a much smaller part of the problem than it is over the next couple of decades, which is the timeframe that matters most for near‑term warming. This is why cutting methane leaks is one of the fastest ways to reduce short-term emissions rates.
+:::
+
+\newpage
+
+## Part 5: Do Homes and Businesses Use Gas in the Same Years?
+
+```{r correlation, fig.width = 6, fig.height = 4.5, out.width = "70%"}
+rc_gas <- ghg %>%
+  filter(sub1 == "RCI", sub2 %in% c("Residential", "Commercial"), sub3 == "Natural Gas") %>%
+  group_by(Year, sub2) %>%
+  summarise(tg = sum(tg_100), .groups = "drop") %>%
+  pivot_wider(names_from = sub2, values_from = tg)
+
+r_val <- round(cor(rc_gas$Residential, rc_gas$Commercial), 2)
+
+ggplot(rc_gas, aes(Residential, Commercial)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = TRUE) +
+  annotate("text", x = min(rc_gas$Residential), y = max(rc_gas$Commercial),
+           hjust = 0, label = paste("Pearson r =", r_val)) +
+  labs(title = "Natural gas emissions: homes vs. businesses",
+       subtitle = "Each dot is one year, 2005–2023",
+       x = "Homes (million metric tons CO2e)", y = "Businesses (million metric tons CO2e)") +
+  theme_bw()
+```
+
+::: {.answer data-latex=""}
+What this shows: Each dot is one year. Natural gas emissions from homes and from businesses rise and fall together (Pearson r = 0.62, where 1 means they move perfectly together and 0 means no connection). The link is even stronger when comparing the year-to-year *changes* (r = 0.87). Both are most likely driven by the same thing: how cold the winter is and how much heating it takes.
+:::
+
+## Part 6: Forecasting Colorado's Emissions to 2030
+
+::: {.answer data-latex=""}
+This part projects emissions to 2030, the year of Colorado's 50% reduction target. It uses an **ARIMA** model shown in the shaded band in the graph (Hyndman & Athanasopoulos, 2021). ARIMA (AutoRegressive Integrated Moving Average) looks at how emissions changed from one year to the next, finds the typical pattern in those changes, and carries it forward to 2030. The shaded band is the range where the true value should fall 95% of the time. It widens the further ahead the forecast goes. A model for each time series” means the same method is fitted separately to three sets of yearly numbers: energy‑sector emissions, gross statewide emissions, and oil and gas methane, because each has its own pattern.
+:::
+
+```{r ts-models}
+gross_ts  <- ts(statewide$gross_total, start = min(statewide$Year), frequency = 1)
+energy_ts <- ts(statewide$energy,      start = min(statewide$Year), frequency = 1)
+og_ts     <- ts(og_methane$tg,         start = min(og_methane$Year), frequency = 1)
+
+energy_model <- auto.arima(energy_ts, ic = "aic", seasonal = FALSE)
+gross_model  <- auto.arima(gross_ts,  ic = "aic", seasonal = FALSE)
+og_model     <- auto.arima(og_ts,     ic = "aic", seasonal = FALSE)
+
+h_years <- 2030 - max(statewide$Year)   # 2024 through 2030
+energy_forecast <- forecast(energy_model, level = 95, h = h_years)
+gross_forecast  <- forecast(gross_model,  level = 95, h = h_years)
+og_forecast     <- forecast(og_model,     level = 95, h = h_years)
+```
+
+(a) Energy-sector forecast:
+
+```{r energy-forecast-plot}
+autoplot(energy_forecast) +
+  labs(title = "Energy-sector emissions forecast to 2030 (95% range shaded)",
+       x = "Year", y = "Million metric tons CO2e") +
+  theme_bw()
+```
+
+::: {.answer data-latex=""}
+If the past pattern continues, energy emissions keep falling slowly, from 96.7 Tg in 2023 to about 87.5 Tg in 2030 (range about 74 to 101 Tg). The shaded band shows the uncertainty, which widens the further the forecast continues.
+:::
+
+(b) Gross statewide forecast:
+
+```{r gross-forecast-plot}
+autoplot(gross_forecast) +
+  labs(title = "Gross statewide emissions forecast to 2030 (95% range shaded)",
+       x = "Year", y = "Million metric tons CO2e") +
+  theme_bw()
+```
+
+::: {.answer data-latex=""}
+All of Colorado's emissions are projected to fall from 118.4 Tg in 2023 to about 110 Tg in 2030 (range about 97 to 124 Tg). The 2030 target is about 70 Tg, so even the low end of the range is far above it. 
+:::
+
+(c) Oil and gas methane forecast:
+
+```{r og-forecast-plot}
+autoplot(og_forecast) +
+  labs(title = "Oil and gas methane forecast to 2030 (95% range shaded)",
+       x = "Year", y = "Million metric tons CO2e") +
+  theme_bw()
+```
+
+::: {.answer data-latex=""}
+The model finds no steady pattern to continue, so its best guess is that methane stays near its 2023 level of about 10 Tg. The wide range (about 3 to 17 Tg by 2030) shows it could go either way. Further drops in emissions will likely depend on new rules or industry changes rather than the past trend.
+:::
+
+\newpage
+
+## Part 7: Is Colorado on Track for Its Climate Targets?
+
+```{r targets}
+base_gross <- statewide$gross_total[statewide$Year == 2005]
+
+future <- tibble(Year = 2024:2030)
+gross_lm <- lm(gross_total ~ Year, data = statewide)
+lm_pred <- bind_cols(future, as_tibble(predict(gross_lm, newdata = future, interval = "prediction")))
+
+arima_pred <- tibble(Year = 2024:2030, fit = as.numeric(gross_forecast$mean),
+                     lwr = as.numeric(gross_forecast$lower), upr = as.numeric(gross_forecast$upper))
+```
+
+(a) Emissions compared with the state targets:
+
+```{r target-plot}
+policy <- tibble(Year = c(2014, 2019, 2023),
+                 label = c("Reg. 7 methane rules", "HB19-1261 / SB19-181", "SB23-016"))
+
+ggplot() +
+  geom_ribbon(data = arima_pred, aes(Year, ymin = lwr, ymax = upr), fill = "grey80", alpha = 0.6) +
+  geom_line(data = statewide, aes(Year, gross_total, color = "Actual (gross)"), linewidth = 1) +
+  geom_line(data = lm_pred, aes(Year, fit, color = "Linear trend"), linetype = "dashed") +
+  geom_line(data = arima_pred, aes(Year, fit, color = "ARIMA forecast"), linetype = "dotted", linewidth = 1) +
+  geom_hline(yintercept = base_gross * 0.74, color = "orange") +
+  geom_hline(yintercept = base_gross * 0.50, color = "darkgreen") +
+  annotate("text", x = 2005, y = base_gross * 0.74 + 2, hjust = 0, label = "2025 target (-26%)", color = "orange") +
+  annotate("text", x = 2005, y = base_gross * 0.50 + 2, hjust = 0, label = "2030 target (-50%)", color = "darkgreen") +
+  geom_vline(data = policy, aes(xintercept = Year), linetype = "dashed", color = "grey40") +
+  geom_label(data = policy, aes(Year, base_gross * c(1.22, 1.16, 1.10), label = label),
+             size = 2.8, label.size = 0, fill = "white") +
+  scale_color_manual(values = c("Actual (gross)" = "black", "Linear trend" = "steelblue",
+                                "ARIMA forecast" = "firebrick")) +
+  labs(title = "Colorado gross GHG emissions vs. state targets",
+       subtitle = "Grey band = 95% range of the ARIMA forecast",
+       x = "Year", y = "Million metric tons CO2e", color = NULL) +
+  theme_bw() +
+  theme(legend.position = "bottom")
+```
+
+(b) Targets vs. both forecasts:
+
+```{r on-track-table}
+tibble(
+  Goal = c("2025 (26% below 2005)", "2030 (50% below 2005)"),
+  `Target (Tg)` = c(base_gross * 0.74, base_gross * 0.50),
+  `ARIMA forecast (Tg)` = arima_pred$fit[arima_pred$Year %in% c(2025, 2030)],
+  `95% range (Tg)` = paste0(round(arima_pred$lwr[arima_pred$Year %in% c(2025, 2030)]), "–",
+                            round(arima_pred$upr[arima_pred$Year %in% c(2025, 2030)])),
+  `Linear trend (Tg)` = lm_pred$fit[lm_pred$Year %in% c(2025, 2030)],
+  `On track?` = c("No", "No")) %>%
+  tab()
+```
+
+::: {.answer data-latex=""}
+**Short answer: Emissions are going down, but not fast enough to meet the prescribed targets. With further cuts in power-plant emissions, continued progress on oil and gas leaks, and changes in farming and landfill practices, Colorado could reduce its emissions of methane and nitrous oxide and move closer to its greenhouse gas targets.**
+
+**What the state promised:** a 2019 law (HB19-1261) set goals to cut emissions 26% below 2005 levels by 2025, 50% by 2030 and 90% by 2050. A 2023 law (SB23-016) raised the 2050 goal to net zero. With this dataset's 2005 starting point of 140.3 Tg, that means about 104 Tg in 2025 and 70 Tg in 2030.
+
+**What is actually happening:** by 2023 emissions were 118.4 Tg, only 15.6% below 2005. Both forecasting methods (table above) project about 117 Tg in 2025 and 109–110 Tg in 2030, about 13 Tg over the 2025 goal and about 40 Tg over the 2030 goal. Emissions have fallen about 1.6 Tg a year by the trend line (simple start-to-end math gives about 1.2 Tg a year, because the 2005 starting value sits about 9 Tg below the trend line). Hitting the 2030 goal would take about 6.9 Tg a year from 2023 on, roughly four times the trend-line pace. 2025 is over, but the state has not yet published inventory data past 2023. Its own 2025 estimate reaches the same conclusion: about 115 million metric tons against its target of 109, so Colorado has officially missed its first major goal (CDPHE, 2025; KUNC, 2025; Colorado Sun, 2025). The state's target number is a little higher than this report's because CDPHE uses a slightly different 2005 starting point (about 147 instead of 140 Tg). The conclusion is the same.
+
+**The energy sector alone:** applying the same goals to the energy sector, it was 20% below 2005 in 2023. Its marks would be about 89.5 Tg in 2025 and 60.5 Tg in 2030, but the Part 6 forecast puts it at about 94.9 Tg and 87.5 Tg, so energy is also off pace.
+
+**What is working, and what is not:** the energy sector accounts for all of the progress. It fell 24.2 Tg, more than the statewide drop of 21.8 Tg, because the other sectors rose slightly. Within energy, the cuts came from power plants moving away from coal (down 33%), coal mining nearly ending (down 79%), and oil and gas methane falling since 2014. The sources that have not moved are the ones people deal with every day: cars and trucks (flat at about 28–29 Tg) and heating homes and businesses (slightly up). Meeting the 2030 goal will likely take the same kind of fast, rule-driven cuts in transportation and buildings that already worked for power plants and oil and gas.
+
+**A path forward:** Colorado is slowly approaching its goals, but it is not without options. The same kind of rules that cut power-plant and oil and gas emissions could be applied to the sources that are still rising, especially methane from livestock and landfills and nitrous oxide from farm soils. 
+Reaching the 2030 target will be difficult, but the state could continue the trend seen in the energy sector and focus on reducing methane and nitrous oxide alongside continued cuts in power plants, vehicles and buildings. These actions, among others could narrow the gap considerably and get Colorado much closer to its 2030 and 2050 goals.
+:::
+
+::: {.answer data-latex=""}
+**Limitations:** The inventory is the state's estimate, built mostly from fuel and production data rather than direct measurement, and independent studies suggest inventories often under-count oil and gas methane. With 19 yearly values this analysis can show trends, not direct causes. Each year depends partly on the year before, so the regression and t-test p-values are approximate. The before/after-2014 comparison does not account for changes in drilling, oil prices, or federal methane rules during the same years. Forecasts assume the past pattern continues and do not include new policies. The inventory also changes data sources for a few oil and gas components: some rows are marked as blends of two sources ("overlap"), and sources switch in 2011 and 2021. Those rows total under 1 Tg a year, so they are unlikely to explain much of the 5.1 Tg before/after-2014 difference, but part of it may reflect those changes. The analysis does not adjust for weather, population, or economic growth, and 2020 (COVID-19) is an unusual year. The data are statewide only, with no county or facility detail.
+:::
+
+\newpage
+
+## Sources Cited
+
+**Data**
+
+Colorado Department of Public Health and Environment, Air Pollution Control Division. (2025). *Colorado greenhouse gas inventory, 2025 update* [Data set]. https://cdphe.colorado.gov/apcd/greenhouse-gas-inventory
+
+**Course Materials, Methods, and Software**
+
+ROSS Syndicate. *Introduction to R for data analysis*. Colorado State University. https://rossyndicate.github.io/Intro_R_Data_Analysis/
+
+*GDP ARIMA Time Series Forecasting in R* [Video]. YouTube. https://www.youtube.com/watch?v=VPhyVSJMbpA
+
+Hyndman, R. J., & Athanasopoulos, G. (2021). *Forecasting: Principles and Practice* (3rd ed.). OTexts. https://otexts.com/fpp3/
+
+Hyndman, R., Athanasopoulos, G., Bergmeir, C., Caceres, G., Chhay, L., O'Hara-Wild, M., Petropoulos, F., Razbash, S., Wang, E., & Yasmeen, F. (2026). *forecast: Forecasting functions for time series and linear models* (R package version 9.0.1). https://pkg.robjhyndman.com/forecast/
+
+Kassambara, A. (2026). *rstatix: Pipe-friendly framework for basic statistical tests* (R package version 1.1.0). https://CRAN.R-project.org/package=rstatix
+
+R Core Team. (2025). *R: A language and environment for statistical computing*. R Foundation for Statistical Computing. https://www.R-project.org/
+
+Wickham, H., Averick, M., Bryan, J., Chang, W., McGowan, L. D., François, R., Grolemund, G., Hayes, A., Henry, L., Hester, J., Kuhn, M., Pedersen, T. L., Miller, E., Bache, S. M., Müller, K., Ooms, J., Robinson, D., Seidel, D. P., Spinu, V., ... Yutani, H. (2019). Welcome to the tidyverse. *Journal of Open Source Software, 4*(43), 1686. https://doi.org/10.21105/joss.01686
+
+**Policy and Regulation**
+
+Colorado Air Quality Control Commission. *Regulation Number 7: Control of ozone via ozone precursors and control of hydrocarbons via oil and gas emissions* (5 CCR 1001-9; methane provisions adopted February 2014, amended since). Colorado Department of Public Health and Environment. https://cdphe.colorado.gov/apcd/reducing-methane-emissions-from-oil-and-gas-operations
+
+Climate Action Plan to Reduce Pollution, H.B. 19-1261, 72nd Colorado General Assembly (2019). https://leg.colorado.gov/bills/hb19-1261
+
+Protect Public Welfare Oil and Gas Operations, S.B. 19-181, 72nd Colorado General Assembly (2019). https://leg.colorado.gov/bills/sb19-181
+
+Greenhouse Gas Emission Reduction Measures, S.B. 23-016, 74th Colorado General Assembly (2023). https://leg.colorado.gov/bills/sb23-016
+
+**Science Background**
+
+Myhre, G., Shindell, D., Bréon, F.-M., Collins, W., Fuglestvedt, J., Huang, J., Koch, D., Lamarque, J.-F., Lee, D., Mendoza, B., Nakajima, T., Robock, A., Stephens, G., Takemura, T., & Zhang, H. (2013). Anthropogenic and natural radiative forcing. In T. F. Stocker et al. (Eds.), *Climate change 2013: The physical science basis. Contribution of Working Group I to the Fifth Assessment Report of the Intergovernmental Panel on Climate Change* (pp. 659–740). Cambridge University Press.
+
+U.S. Environmental Protection Agency. (2026, June 3). *Greenhouse gas emissions from a typical passenger vehicle*. https://www.epa.gov/greenvehicles/greenhouse-gas-emissions-typical-passenger-vehicle
+
+**News Reports On The 2025 Inventory**
+
+Colorado Sun. (2025, December 23). *Colorado greenhouse gas cuts falling behind*. https://coloradosun.com/2025/12/23/colorado-greenhouse-gas-cuts-falling-behind/
+
+KUNC. (2025, December 30). *As 2025 ends, Colorado officially falls short of its first major greenhouse gas target*. https://www.kunc.org/news/2025-12-30/as-2025-ends-colorado-officially-falls-short-of-its-first-major-greenhouse-gas-target
+
+\newpage
+
+## Appendix A: Supporting Statistical Output
+
+This appendix keeps the detailed test output behind the numbers quoted in the report.
+
+```{r appendix-output, echo = TRUE}
+# Part 1(c): energy's share of each gas, 2005 and 2023
+share_by_gas %>% filter(Year %in% c(2005, 2023)) %>%
+  pivot_wider(names_from = Year, values_from = share)
+
+# Part 2: full regression results for each energy category
+regressions
+
+# Part 2(c): full variation statistics (variance, CV, R², CV around trend)
+variation_by_category
+
+# Part 2(e): normality of the energy-sector trend residuals
+shapiro_test(residuals(energy_lm))
+
+# Part 3: normality within each period, equal variances, and the Welch t-test
+og_methane %>% group_by(period) %>% get_summary_stats(tg, type = "mean_sd")
+og_methane %>% group_by(period) %>% shapiro_test(tg)
+og_methane %>% levene_test(tg ~ period)
+og_ttest
+
+# Part 3(b): natural gas burned in homes, businesses and factories (stays ~19-22 Tg)
+ghg %>%
+  filter(sub1 == "RCI", sub3 == "Natural Gas") %>%
+  group_by(Year) %>%
+  summarise(total = sum(tg_100, na.rm = TRUE), .groups = "drop") %>%
+  pull(total) %>% range()
+
+# Part 5: correlation of raw values and of year-to-year changes
+cor_test(rc_gas, Residential, Commercial, method = "pearson")
+rc_gas %>%
+  mutate(d_res = Residential - lag(Residential), d_com = Commercial - lag(Commercial)) %>%
+  drop_na() %>%
+  cor_test(d_res, d_com, method = "pearson")
+
+# Part 6: the ARIMA models chosen and the forecast values
+energy_model; gross_model; og_model
+energy_forecast
+gross_forecast
+```
+
+\newpage
+
+## Appendix B: R Code
+
+```{r ref.label = setdiff(knitr::all_labels(), "appendix-output"), echo = TRUE, eval = FALSE}
+```
