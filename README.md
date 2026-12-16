@@ -8,7 +8,7 @@ An R Markdown analysis of Colorado's statewide greenhouse gas inventory (CDPHE, 
 
 ## Report
 
-- **[View the report online](https://jovogl.github.io/Colorado-Energy-and-Emissions-Analysis-and-Outlook-to-2030/Final-Report_GHG2025.html)** (HTML)
+- **[View the report online](https://jovogl.github.io/Energy-and-Emissions-Analysis-Colorado-Outlook-to-2030/)** (HTML)
 - **`Final-Report_GHG2025.pdf`**: PDF version
 - **`Final-Report_GHG2025.Rmd`**: the source code that produces both
 
