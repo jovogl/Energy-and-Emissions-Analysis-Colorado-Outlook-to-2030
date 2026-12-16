@@ -74,6 +74,9 @@ The PDF version uses the Cambria and Consolas fonts. If they aren't installed on
 ## Repository structure
 
 ```
+├── CDPHE_Data/
+│   ├── Final_GHG_Data_25 (version 1).csv               # CDPHE 2025 inventory data
+│   └── RDescription_CO_GHG_Inventory_Data_2025Dec.csv  # data description
 ├── Final-Report_GHG2025.Rmd    # report source
 ├── Final-Report_GHG2025.pdf    # PDF report
 ├── Final-Report_GHG2025.html   # HTML report (published with GitHub Pages)
